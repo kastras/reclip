@@ -10,3 +10,5 @@ assets/*.mov
 .env.development
 data/
 cookies.txt
+stack.env
+reports/

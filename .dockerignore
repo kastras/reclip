@@ -11,5 +11,10 @@ Dockerfile
 .dockerignore
 .env
 .env.*
+stack.env
+reports
+data
+cookies.txt
+venv
 .vscode
 .idea

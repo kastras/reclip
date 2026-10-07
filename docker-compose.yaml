@@ -1,9 +1,13 @@
 services:
   reclip:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: ${RECLIP_IMAGE:?Selecciona una imagen analizada con tools/release.py deploy}
+    pull_policy: never
     container_name: reclip
+    user: "1000:1000"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "8899:8899"
     env_file:
@@ -29,4 +33,3 @@ services:
       - ./downloads:/app/downloads
       - ./data:/app/data
     restart: unless-stopped
-

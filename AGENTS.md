@@ -8,11 +8,13 @@
 - **Bot Telegram:** python-telegram-bot v20+ (asyncio, opcional)
 - **Base de datos:** Archivos JSON planos en `data/` (acl.json, web_codes.json, download_log.json)
 - **Testing:** unittest con mocks de asyncio/subprocess (pytest tambien funciona)
-- **Docker:** Python 3.12-slim, gunicorn, yt-dlp y gallery-dl se actualizan al arrancar
+- **Docker:** Python 3.12-slim y Deno por digest, Gunicorn y dependencias Python bloqueadas; sin actualizaciones al arrancar
 
 ## Dependencias
 
-Solo 4: `flask`, `yt-dlp`, `gallery-dl`, `python-telegram-bot`
+Directas en `requirements.in`: `flask`, `yt-dlp[default]`, `gallery-dl`, `python-telegram-bot`, `gunicorn`.
+`requirements.txt` fija directas e indirectas con hashes; no editar el bloqueo a mano.
+Herramientas aisladas en `requirements-tools.in` / `.txt` y `Dockerfile.tools`.
 
 ## Estructura de archivos
 
@@ -132,10 +134,14 @@ Variables esenciales:
 
 ## Docker
 
-- `Dockerfile`: python:3.12-slim + ffmpeg + gunicorn
+- `Dockerfile`: python:3.12-slim + FFmpeg compilado en etapa aislada + gunicorn
+- `tools/ffmpeg.json` fija la fuente y configuracion de FFmpeg; `tools/native.py` audita sus binarios y avisos, porque Trivy no cubre automaticamente esa compilacion
 - `docker-compose.yaml`: single service con volumenes `downloads` y `data`
 - `docker-compose-portainer.yaml`: variante con red Traefik externa
-- `docker-entrypoint.sh`: actualiza yt-dlp al arrancar (skip con `RECLIP_NO_UPDATE=1`)
+- `docker-entrypoint.sh`: comprueba las dependencias e informa de versiones; no instala ni actualiza
+- `tools/release.py`: prepara propuestas, analiza con pip-audit/Trivy y despliega manualmente la imagen verificada
+- Compose exige `RECLIP_IMAGE` y no construye ni descarga imagenes; ADR-0008 y `docs/DEPENDENCIES.md` describen el flujo; `docs/SECURITY-2026-10-06.md` registra los CVE revisados y la migracion completada
+- `tools/security-exceptions.json` fija ocho excepciones autorizadas hasta 2026-10-13 08:55:14 UTC; `tools/security.py` verifica UID/GID 1000, capacidades vacias, no-new-privileges y componentes ausentes antes/despues del despliegue; no renovar ni ampliar automaticamente
 - Labels de Traefik configurables via .env
 
 ## Testing
@@ -163,7 +169,7 @@ Commits recientes relevantes:
 - Strings de UI en espanol
 - Los archivos descargados se eliminan tras servir la descarga (stream_and_delete)
 - No hay base de datos real — todo son JSON en `data/`
-- yt-dlp se actualiza automaticamente al iniciar (en reclip.sh y docker-entrypoint.sh)
+- Las actualizaciones se preparan y analizan antes del despliegue; nunca actualizar paquetes al iniciar (ADR-0008)
 - Las cookies se guardan en `data/cookies_admin.txt` desde el admin panel
 - Los codigos web son tokens hex de 8 chars, los de Telegram son 6 chars
 - Rate limiting: 5 intentos de login cada 15 minutos por IP

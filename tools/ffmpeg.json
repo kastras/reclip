@@ -1,0 +1,27 @@
+{
+  "version": "9.0.2",
+  "url": "https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz",
+  "sha256": "8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e",
+  "signing_key": "FCF986EA15E6E293A5644F10B4322F04D67658D8",
+  "debian_security_version": "7:9.0.2-1",
+  "excluded_decoders": {
+    "CVE-2026-6385": "dvdsub"
+  },
+  "configure": [
+    "--prefix=/opt/ffmpeg",
+    "--disable-autodetect",
+    "--disable-shared",
+    "--enable-static",
+    "--disable-doc",
+    "--disable-debug",
+    "--disable-ffplay",
+    "--disable-decoder=dvdsub",
+    "--disable-indevs",
+    "--disable-outdevs",
+    "--enable-indev=lavfi",
+    "--enable-gpl",
+    "--enable-version3",
+    "--enable-openssl",
+    "--enable-libmp3lame"
+  ]
+}

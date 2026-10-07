@@ -1,63 +1,26 @@
 #!/bin/bash
-set -e
-cd "$(dirname "$0")"
+set -euo pipefail
 
-# Check prerequisites
-missing=""
+ROOT="$(dirname "$0")"
+PYTHON="${PYTHON:-python3.12}"
 
-if ! command -v python3 &> /dev/null; then
-    missing="$missing python3"
-fi
-
-if ! command -v yt-dlp &> /dev/null; then
-    missing="$missing yt-dlp"
-fi
-
-if ! command -v ffmpeg &> /dev/null; then
-    missing="$missing ffmpeg"
-fi
-
-if [ -n "$missing" ]; then
-    echo "Missing required tools:$missing"
-    echo ""
-    if command -v brew &> /dev/null; then
-        echo "Install with:  brew install$missing"
-    elif command -v apt &> /dev/null; then
-        echo "Install with:  sudo apt install$missing"
-    else
-        echo "Please install:$missing"
+for tool in "$PYTHON" ffmpeg deno; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+        printf 'Falta %s. Instala Python 3.12, ffmpeg y Deno antes de continuar.\n' "$tool" >&2
+        exit 1
     fi
-    exit 1
+done
+
+"$PYTHON" -c 'import sys; assert sys.version_info[:2] == (3, 12), "Se requiere Python 3.12"'
+
+if [ ! -d "$ROOT/venv" ]; then
+    "$PYTHON" -m venv "$ROOT/venv"
 fi
 
-# Set up venv and install Python deps
-if [ ! -d "venv" ]; then
-    echo "Setting up virtual environment..."
-    python3 -m venv venv
-    source venv/bin/activate
-    pip install -q flask yt-dlp gallery-dl
-else
-    source venv/bin/activate
-fi
+"$ROOT/venv/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --require-hashes -r "$ROOT/requirements.txt"
+"$ROOT/venv/bin/python" -m pip check
 
-# Keep yt-dlp fresh — sites (Instagram, Facebook, etc.) break its extractors
-# frequently, and the usual fix is simply updating yt-dlp. Skip with RECLIP_NO_UPDATE=1.
-if [ -z "$RECLIP_NO_UPDATE" ]; then
-    echo "Updating yt-dlp and gallery-dl..."
-    pip install -q -U yt-dlp || echo "  (couldn't update yt-dlp — continuing with the installed version)"
-    pip install -q -U gallery-dl || echo "  (couldn't update gallery-dl — continuing with the installed version)"
-fi
+export PATH="$ROOT/venv/bin:$PATH"
+export PORT="${PORT:-8899}"
 
-PORT="${PORT:-8899}"
-export PORT
-
-cookies_file="${COOKIES_FILE:-cookies.txt}"
-if [ ! -f "$cookies_file" ] && [ -z "$COOKIES_FROM_BROWSER" ]; then
-    echo "  Hint: for Instagram/Twitter/etc. place a cookies.txt file or"
-    echo "  set COOKIES_FROM_BROWSER=chrome in .env"
-    echo ""
-fi
-
-echo "  ReClip is running at http://localhost:$PORT"
-echo ""
-python3 app.py
+exec "$ROOT/venv/bin/python" "$ROOT/app.py"

@@ -1,0 +1,40 @@
+{
+  "approved_at": "2026-10-06T08:55:14+00:00",
+  "expires_at": "2026-10-13T08:55:14+00:00",
+  "approval": "Usuario: vale; excepciones individuales de siete dias condicionadas a retirar infocmp y verificar restricciones de privilegios",
+  "package_groups": {
+    "util-linux": {
+      "bsdutils": "1:2.41.5-0+deb13u1",
+      "libblkid1": "2.41.5-0+deb13u1",
+      "liblastlog2-2": "2.41.5-0+deb13u1",
+      "libmount1": "2.41.5-0+deb13u1",
+      "libsmartcols1": "2.41.5-0+deb13u1",
+      "libuuid1": "2.41.5-0+deb13u1",
+      "login": "1:4.16.0-2+really2.41.5-0+deb13u1",
+      "mount": "2.41.5-0+deb13u1",
+      "util-linux": "2.41.5-0+deb13u1"
+    },
+    "acl": {"libacl1": "2.3.2-2+b1"},
+    "ncurses": {
+      "libncursesw6": "6.5+20250216-2",
+      "libtinfo6": "6.5+20250216-2",
+      "ncurses-base": "6.5+20250216-2",
+      "ncurses-bin": "6.5+20250216-2"
+    },
+    "systemd": {
+      "libsystemd0": "257.13-1~deb13u1",
+      "libudev1": "257.13-1~deb13u1"
+    },
+    "perl": {"perl-base": "5.40.1-6+deb13u1"}
+  },
+  "exceptions": [
+    {"cve": "CVE-2026-76642", "group": "util-linux", "condition": "unprivileged", "reason": "Sin montajes autorizados en fstab, capacidades o posibilidad de elevar privilegios"},
+    {"cve": "CVE-2026-78408", "group": "util-linux", "condition": "unprivileged", "reason": "No se ejecuta nsenter como root ni se comparten namespaces del host"},
+    {"cve": "CVE-2026-78409", "group": "util-linux", "condition": "unprivileged", "reason": "Sin entradas fstab ni autorizacion para operaciones privilegiadas X-mount.subdir"},
+    {"cve": "CVE-2026-78410", "group": "util-linux", "condition": "unprivileged", "reason": "Sin bind mounts privilegiados autorizados ni ganancias de privilegios mediante SUID"},
+    {"cve": "CVE-2026-54369", "group": "acl", "condition": "unprivileged", "reason": "No hay consumidores privilegiados de libacl en el contenedor"},
+    {"cve": "CVE-2025-69720", "group": "ncurses", "condition": "infocmp_absent", "reason": "El ejecutable infocmp afectado se elimina de la imagen"},
+    {"cve": "CVE-2026-16742", "group": "systemd", "condition": "homed_absent", "reason": "systemd-homed no esta instalado"},
+    {"cve": "CVE-2026-9538", "group": "perl", "condition": "archive_tar_absent", "reason": "El modulo Perl Archive::Tar no esta instalado"}
+  ]
+}

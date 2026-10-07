@@ -2,7 +2,7 @@
 
 A self-hosted, open-source video and audio downloader with a clean web UI. Paste links from YouTube, TikTok, Instagram, Twitter/X, and 1000+ other sites — download as MP4 or MP3.
 
-![Python](https://img.shields.io/badge/python-3.8+-blue)
+![Python](https://img.shields.io/badge/python-3.12-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 https://github.com/user-attachments/assets/419d3e50-c933-444b-8cab-a9724986ba05
@@ -22,8 +22,8 @@ https://github.com/user-attachments/assets/419d3e50-c933-444b-8cab-a9724986ba05
 ## Quick Start
 
 ```bash
-brew install yt-dlp ffmpeg    # or apt install ffmpeg && pip install yt-dlp
-git clone https://github.com/averygan/reclip.git
+brew install python@3.12 ffmpeg deno
+git clone https://github.com/kastras/reclip.git
 cd reclip
 ./reclip.sh
 ```
@@ -33,8 +33,14 @@ Open **http://localhost:8899**.
 Or with Docker:
 
 ```bash
-docker build -t reclip . && docker run -p 8899:8899 reclip
+python3 tools/release.py check --image reclip:candidate
+python3 tools/release.py deploy --approve-image sha256:FULL_IMAGE_ID
 ```
+
+Create `.env` from `.env.example` before deploying. Use the image ID from
+`reports/approval.json`, which is only generated when dependency/image scans and tests pass.
+See [Dependency and deployment workflow](docs/DEPENDENCIES.md) for update proposals,
+Portainer deployment, blocked findings and rollback. Packages are not updated at container startup.
 
 ## Usage
 
@@ -80,7 +86,9 @@ YouTube, TikTok, Instagram, Twitter/X, Reddit, Facebook, Vimeo, Twitch, Dailymot
 - **Backend:** Python + Flask (~150 lines)
 - **Frontend:** Vanilla HTML/CSS/JS (single file, no build step)
 - **Download engine:** [yt-dlp](https://github.com/yt-dlp/yt-dlp) + [ffmpeg](https://ffmpeg.org/)
-- **Dependencies:** 2 (Flask, yt-dlp)
+- **Dependencies:** Flask, yt-dlp with EJS, gallery-dl, python-telegram-bot and Gunicorn;
+  all Python dependencies are locked with hashes. YouTube uses Deno; Docker builds hash-pinned FFmpeg
+  in an isolated stage with a separate binary inventory and vulnerability check.
 
 ## Disclaimer
 

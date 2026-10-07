@@ -1,0 +1,56 @@
+name: Propuesta y análisis de dependencias
+
+on:
+  schedule:
+    - cron: '23 7 * * 1'
+  workflow_dispatch:
+    inputs:
+      upgrade:
+        description: Preparar nuevas versiones de las dependencias
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - 'requirements*'
+      - 'Dockerfile*'
+      - 'docker-entrypoint.sh'
+      - 'tools/**'
+      - 'tests/**'
+      - '.github/workflows/dependency-proposal.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependencies-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Preparar propuesta de actualización
+        if: github.event_name == 'schedule' || inputs.upgrade == true
+        run: python3 tools/release.py lock --upgrade
+      - name: Guardar diferencias propuestas
+        run: |
+          mkdir -p reports
+          git diff -- requirements.txt requirements-tools.txt > reports/dependencies.patch
+      - name: Analizar y probar candidato
+        run: python3 tools/release.py check --image reclip:candidate
+      - name: Guardar propuesta e informes
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dependency-proposal-${{ github.run_id }}
+          retention-days: 30
+          path: |
+            requirements.txt
+            requirements-tools.txt
+            reports/*.json
+            reports/*.log
+            reports/dependencies.patch
