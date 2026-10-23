@@ -107,19 +107,41 @@ de esa fecha; el vencimiento no es un mecanismo de apagado automatico.
 ### Aceptacion de riesgos FFmpeg el 2026-10-11
 
 El usuario autorizo obviar los cinco avisos nativos que bloqueaban el despliegue del healthcheck.
-Se registran individualmente como `risk_accepted`, no como corregidos: CVE-2026-107675,
-CVE-2026-107676, CVE-2026-107677, CVE-2026-107678 y CVE-2026-107696. La autorizacion se limita
-a FFmpeg 9.0.2 y su hash de fuente fijado, y caduca el **2026-10-18 a las 17:04:13 UTC**.
+Se registraron individualmente como `risk_accepted`, no como corregidos: CVE-2026-107675,
+CVE-2026-107676, CVE-2026-107677, CVE-2026-107678 y CVE-2026-107696. La autorizacion original
+caducaba el **2026-10-18 a las 17:04:13 UTC**.
 Se comprueba tanto durante el analisis como al desplegar; no se renueva al construir.
 
 FFmpeg no escucha un puerto publico, pero procesa medios obtenidos de enlaces de usuarios.
 La ausencia de exposicion directa no elimina los riesgos de metadatos/MP4/manifiestos manipulados.
-El protocolo SFTP/libssh no existe en el binario comprobado; los otros avisos se aceptan como
-riesgo residual, con subprocess limitado y runtime sin privilegios. No se desactiva el auditor
-nativo ni se modifica la caducidad del **2026-10-13** de las excepciones anteriores del sistema.
+El protocolo SFTP/libssh no existe en el binario comprobado; los otros avisos se aceptaron como
+riesgo residual, con subprocess limitado y runtime sin privilegios. No se desactivo el auditor
+nativo ni se modifico la caducidad del **2026-10-13** de las excepciones anteriores del sistema.
 
 La politica y los informes se ligan por hash a la imagen exacta. Un aviso nuevo o una correccion
 disponible vuelve a bloquear; las aceptaciones permanecen visibles en `native.json` y el log.
+
+### Renovacion de FFmpeg y nuevo CVE el 2026-10-23
+
+El usuario autorizo obviar los avisos de FFmpeg. Se renovaron individualmente las cinco excepciones
+anteriores y se agrego CVE-2025-52290, una posible denegacion de servicio al procesar H.264
+manipulado. El tracker Debian marca este CVE abierto y sin version corregida. Las seis excepciones
+siguen limitadas a FFmpeg 9.0.2 y al hash de fuente fijado; caducan el **2026-10-30 a las 15:57:43
+UTC**. Se mantienen visibles como riesgos aceptados, no corregidos, y se comprueban durante analisis
+y despliegue.
+
+### Renovacion de excepciones Debian el 2026-10-23
+
+El usuario autorizo renovar por siete dias las mismas ocho excepciones HIGH de la imagen base,
+manteniendo CVE, grupos/versiones de paquetes, justificaciones y condiciones verificables. La nueva
+caducidad es **2026-10-30 a las 16:08:42 UTC**. La renovacion no cubre CVE nuevos, versiones nuevas,
+hallazgos CRITICAL ni condiciones de runtime perdidas. La imagen base Python se actualizo a
+`python:3.12-slim` digest `sha256:a0f57064cbdcd6285fa45f51237ab0b35ea8ebaed06a1f5973e89e19dfb86704`;
+los ocho hallazgos siguen en Debian 13.7 sin `FixedVersion` en Trivy y sujetos a sus excepciones.
+
+El analisis del 2026-10-23 tambien encontro CVE-2026-111497 en Brotli 1.2.0 y GHSA-6q48-6c7w-9gw2
+en certifi 2026.7.22. Se actualizaron selectivamente a Brotli 1.2.1 y certifi 2026.10.23 con
+hashes generados por pip-compile; el pip-audit posterior no encontro vulnerabilidades.
 
 ## Actualizar FFmpeg
 

@@ -1,7 +1,7 @@
 {
-  "approved_at": "2026-10-06T08:55:14+00:00",
-  "expires_at": "2026-10-13T08:55:14+00:00",
-  "approval": "Usuario: vale; excepciones individuales de siete dias condicionadas a retirar infocmp y verificar restricciones de privilegios",
+  "approved_at": "2026-10-23T16:08:42+00:00",
+  "expires_at": "2026-10-30T16:08:42+00:00",
+  "approval": "Usuario: Autorizar 7 días las excepciones existentes de los ocho CVE HIGH de Debian, manteniendo CVE, paquetes, versiones y condiciones",
   "package_groups": {
     "util-linux": {
       "bsdutils": "1:2.41.5-0+deb13u1",
@@ -28,9 +28,9 @@
     "perl": {"perl-base": "5.40.1-6+deb13u1"}
   },
   "native_ffmpeg": {
-    "approved_at": "2026-10-11T17:04:13+00:00",
-    "expires_at": "2026-10-18T17:04:13+00:00",
-    "approval": "Usuario: sobre el bloqueo, si es solo de ffmpeg, estos se pueden obviar ya que no se publica el ffmpeg al exterior",
+    "approved_at": "2026-10-23T15:57:43+00:00",
+    "expires_at": "2026-10-30T15:57:43+00:00",
+    "approval": "Usuario: sobre las de ffmpeg estas podemos obviarlas",
     "version": "9.0.2",
     "source_sha256": "8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e",
     "exceptions": [
@@ -38,7 +38,8 @@
       {"cve": "CVE-2026-107676", "reason": "Riesgo aceptado de divulgacion de hasta tres bytes durante el procesamiento de metadatos HDR manipulados; FFmpeg sin privilegios"},
       {"cve": "CVE-2026-107677", "reason": "Riesgo aceptado de bucle en manifiestos DASH manipulados; subprocess limitado a 300 segundos"},
       {"cve": "CVE-2026-107678", "reason": "Riesgo aceptado de agotamiento de pila/CPU al procesar MP4 con muchos pssh; subprocess aislado sin privilegios"},
-      {"cve": "CVE-2026-107696", "reason": "Riesgo aceptado de bucle en redirecciones RTSP; subprocess limitado a 300 segundos"}
+      {"cve": "CVE-2026-107696", "reason": "Riesgo aceptado de bucle en redirecciones RTSP; subprocess limitado a 300 segundos"},
+      {"cve": "CVE-2025-52290", "reason": "Riesgo aceptado de denegacion de servicio al procesar H.264 manipulado; subprocess limitado a 300 segundos y runtime sin privilegios"}
     ]
   },
   "exceptions": [
