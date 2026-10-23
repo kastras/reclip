@@ -27,6 +27,20 @@
     },
     "perl": {"perl-base": "5.40.1-6+deb13u1"}
   },
+  "native_ffmpeg": {
+    "approved_at": "2026-10-11T17:04:13+00:00",
+    "expires_at": "2026-10-18T17:04:13+00:00",
+    "approval": "Usuario: sobre el bloqueo, si es solo de ffmpeg, estos se pueden obviar ya que no se publica el ffmpeg al exterior",
+    "version": "9.0.2",
+    "source_sha256": "8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e",
+    "exceptions": [
+      {"cve": "CVE-2026-107675", "reason": "Riesgo aceptado para desplegar la recuperacion; libssh/sftp no estan habilitados en el binario comprobado"},
+      {"cve": "CVE-2026-107676", "reason": "Riesgo aceptado de divulgacion de hasta tres bytes durante el procesamiento de metadatos HDR manipulados; FFmpeg sin privilegios"},
+      {"cve": "CVE-2026-107677", "reason": "Riesgo aceptado de bucle en manifiestos DASH manipulados; subprocess limitado a 300 segundos"},
+      {"cve": "CVE-2026-107678", "reason": "Riesgo aceptado de agotamiento de pila/CPU al procesar MP4 con muchos pssh; subprocess aislado sin privilegios"},
+      {"cve": "CVE-2026-107696", "reason": "Riesgo aceptado de bucle en redirecciones RTSP; subprocess limitado a 300 segundos"}
+    ]
+  },
   "exceptions": [
     {"cve": "CVE-2026-76642", "group": "util-linux", "condition": "unprivileged", "reason": "Sin montajes autorizados en fstab, capacidades o posibilidad de elevar privilegios"},
     {"cve": "CVE-2026-78408", "group": "util-linux", "condition": "unprivileged", "reason": "No se ejecuta nsenter como root ni se comparten namespaces del host"},

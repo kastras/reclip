@@ -72,6 +72,8 @@ Bloquean el candidato:
 - Cualquier vulnerabilidad Python o paquete omitido por pip-audit.
 - Avisos HIGH/CRITICAL de Trivy sin una excepcion individual valida; los CRITICAL nunca se exceptuan.
 - Avisos pendientes de FFmpeg nativo, inventario incoherente o proveedor no disponible.
+- FFmpeg admite exclusivamente las excepciones individuales vigentes de `native_ffmpeg` en
+  `tools/security-exceptions.json`; nuevos CVE, fuentes/versiones distintas o correcciones disponibles bloquean.
 - Excepciones caducadas, cambios de paquete/version, correcciones disponibles o perdida de sus condiciones.
 - Tests fallidos, errores de red del analizador o informes incompletos.
 
@@ -101,6 +103,23 @@ el resultado. El estado se liga al identificador de imagen y a hashes de la poli
 La caducidad bloquea nuevas aprobaciones y despliegues, incluso con informes tecnicos aun vigentes.
 La continuidad del servicio ya arrancado requiere que el operador revise las excepciones antes
 de esa fecha; el vencimiento no es un mecanismo de apagado automatico.
+
+### Aceptacion de riesgos FFmpeg el 2026-10-11
+
+El usuario autorizo obviar los cinco avisos nativos que bloqueaban el despliegue del healthcheck.
+Se registran individualmente como `risk_accepted`, no como corregidos: CVE-2026-107675,
+CVE-2026-107676, CVE-2026-107677, CVE-2026-107678 y CVE-2026-107696. La autorizacion se limita
+a FFmpeg 9.0.2 y su hash de fuente fijado, y caduca el **2026-10-18 a las 17:04:13 UTC**.
+Se comprueba tanto durante el analisis como al desplegar; no se renueva al construir.
+
+FFmpeg no escucha un puerto publico, pero procesa medios obtenidos de enlaces de usuarios.
+La ausencia de exposicion directa no elimina los riesgos de metadatos/MP4/manifiestos manipulados.
+El protocolo SFTP/libssh no existe en el binario comprobado; los otros avisos se aceptan como
+riesgo residual, con subprocess limitado y runtime sin privilegios. No se desactiva el auditor
+nativo ni se modifica la caducidad del **2026-10-13** de las excepciones anteriores del sistema.
+
+La politica y los informes se ligan por hash a la imagen exacta. Un aviso nuevo o una correccion
+disponible vuelve a bloquear; las aceptaciones permanecen visibles en `native.json` y el log.
 
 ## Actualizar FFmpeg
 
@@ -184,6 +203,13 @@ El Compose anterior se conserva en
 `/data/compose/70/docker-compose-portainer.before-guarded-20261006.yaml` dentro del volumen
 de Portainer. El despliegue mantuvo los volumenes `videos-youtube-bot_data` y
 `videos-youtube-bot_downloads`, la red `exterior` y el entorno original.
+
+El 2026-10-11 se despliega el healthcheck y supervisor Telegram descritos en [HEALTH.md](HEALTH.md),
+con la imagen `sha256:cb220991db31085475b0203375941ecb046a5e665b8a85fabedcb813d59cbef4`.
+La nueva copia revisada del servidor es `/home/kastras/reclip-release-20261011`, con informes
+en `reports-approved/` (localmente `reports/reports-health-approved-20261011/`). El primer candidato
+bloqueado se conserva por separado en `reports/`. La imagen efectiva y el healthcheck quedan
+persistidos en el stack original; no hay que reconstruirlo ni descargar otra imagen desde Portainer.
 
 ## Rollback
 

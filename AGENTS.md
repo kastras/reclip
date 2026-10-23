@@ -139,9 +139,11 @@ Variables esenciales:
 - `docker-compose.yaml`: single service con volumenes `downloads` y `data`
 - `docker-compose-portainer.yaml`: variante con red Traefik externa
 - `docker-entrypoint.sh`: comprueba las dependencias e informa de versiones; no instala ni actualiza
+- `runtime_health.py` y `/health` supervisan hilo/bucle/polling/handler de Telegram; `tools/runtime.py` es el supervisor PID 1 de Gunicorn, termina el contenedor tras fallos persistentes y Compose lo reinicia con `unless-stopped`; limites y estados en `docs/HEALTH.md`
 - `tools/release.py`: prepara propuestas, analiza con pip-audit/Trivy y despliega manualmente la imagen verificada
 - Compose exige `RECLIP_IMAGE` y no construye ni descarga imagenes; ADR-0008 y `docs/DEPENDENCIES.md` describen el flujo; `docs/SECURITY-2026-10-06.md` registra los CVE revisados y la migracion completada
 - `tools/security-exceptions.json` fija ocho excepciones autorizadas hasta 2026-10-13 08:55:14 UTC; `tools/security.py` verifica UID/GID 1000, capacidades vacias, no-new-privileges y componentes ausentes antes/despues del despliegue; no renovar ni ampliar automaticamente
+- La seccion `native_ffmpeg` acepta cinco CVE concretos de FFmpeg 9.0.2 hasta 2026-10-18 17:04:13 UTC; `tools/native.py` los registra como `risk_accepted`, comprueba fuente/version y caducidad, y sigue bloqueando avisos nuevos o correcciones disponibles; no renueva las excepciones anteriores
 - Labels de Traefik configurables via .env
 
 ## Testing

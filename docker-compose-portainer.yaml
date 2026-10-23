@@ -33,6 +33,12 @@ services:
     networks:
       - traefik
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "/app/tools/runtime.py", "check"]
+      interval: 30s
+      timeout: 10s
+      start_period: 90s
+      retries: 3
 
 volumes:
   downloads:

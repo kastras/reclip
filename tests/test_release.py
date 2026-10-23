@@ -101,6 +101,22 @@ class ReleaseGateTests(unittest.TestCase):
             release.load_approval(self.reports, now=self.now + datetime.timedelta(hours=1))
         self.inspect.assert_not_called()
 
+    def test_native_exception_expiry_is_checked_again_before_deployment(self):
+        self.exception_spec["native_ffmpeg"] = {
+            "approved_at": (self.now - datetime.timedelta(seconds=10)).isoformat(),
+            "expires_at": (self.now + datetime.timedelta(minutes=30)).isoformat(),
+            "approval": "user accepted", "version": "9.0.2", "source_sha256": "hash",
+            "exceptions": [{"cve": "CVE-reviewed", "reason": "reviewed"}],
+        }
+        (self.root / "tools/ffmpeg.json").write_text('{"version":"9.0.2","sha256":"hash"}')
+        (self.root / "tools/security-exceptions.json").write_text(json.dumps(self.exception_spec))
+        self.approval["native_spec_sha256"] = release.file_hash(self.root / "tools/ffmpeg.json")
+        self.approval["exceptions_sha256"] = release.file_hash(self.root / "tools/security-exceptions.json")
+        self.write_approval()
+        with self.assertRaises(ValueError):
+            release.load_approval(self.reports, now=self.now + datetime.timedelta(hours=1))
+        self.inspect.assert_not_called()
+
     @patch.object(release, "run")
     def test_wrong_manual_approval_never_runs_compose(self, command):
         args = argparse.Namespace(reports=str(self.reports), approve_image="sha256:" + "b" * 64)
@@ -257,6 +273,47 @@ class NativeAuditTests(unittest.TestCase):
         self.assertEqual(native.assess_advisories(self.spec, {"CVE-new": {}}, set())[0]["status"], "blocking")
         with self.assertRaises(ValueError):
             native.assess_advisories(self.spec, {}, set())
+
+
+class NativeExceptionTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime.datetime.now(datetime.timezone.utc)
+        self.inventory = {"version": "9.0.2", "sha256": "source-hash"}
+        self.policy = {"approved_at": (self.now - datetime.timedelta(seconds=1)).isoformat(),
+                       "expires_at": (self.now + datetime.timedelta(days=6)).isoformat(),
+                       "approval": "user accepted risk", "version": "9.0.2", "source_sha256": "source-hash",
+                       "exceptions": [{"cve": "CVE-reviewed", "reason": "accepted for this release"}]}
+        self.advisory = {"cve": "CVE-reviewed", "status": "blocking", "provider_status": "open",
+                         "debian_fixed_version": None}
+
+    def test_only_reviewed_unfixed_advisory_is_accepted_and_risk_remains_visible(self):
+        unknown = dict(self.advisory, cve="CVE-new")
+        records = native.apply_exceptions(self.inventory, [self.advisory, unknown], self.policy, self.now)
+        self.assertEqual(records[0]["status"], "risk_accepted")
+        self.assertEqual(records[0]["expires_at"], self.policy["expires_at"])
+        self.assertEqual(records[0]["reason"], "accepted for this release")
+        self.assertEqual(records[1]["status"], "blocking")
+        self.assertEqual(self.advisory["status"], "blocking")
+
+    def test_available_fix_or_unknown_provider_status_cannot_be_excepted(self):
+        for advisory in (dict(self.advisory, debian_fixed_version="7:9.0.2-3"),
+                         dict(self.advisory, provider_status=None)):
+            self.assertEqual(native.apply_exceptions(self.inventory, [advisory], self.policy, self.now)[0]["status"], "blocking")
+
+    def test_expiry_version_source_or_missing_approval_rejects_policy(self):
+        for changes in ({"expires_at": self.now.isoformat()}, {"version": "9.0.3"},
+                        {"source_sha256": "different"}, {"approval": ""},
+                        {"expires_at": (self.now + datetime.timedelta(days=8)).isoformat()}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                native.validate_exceptions(self.inventory, dict(self.policy, **changes), self.now)
+
+    def test_duplicate_or_unjustified_exception_is_rejected(self):
+        self.policy["exceptions"].append(dict(self.policy["exceptions"][0]))
+        with self.assertRaises(ValueError):
+            native.validate_exceptions(self.inventory, self.policy, self.now)
+        self.policy["exceptions"] = [{"cve": "CVE-reviewed", "reason": ""}]
+        with self.assertRaises(ValueError):
+            native.validate_exceptions(self.inventory, self.policy, self.now)
 
 
 if __name__ == "__main__":

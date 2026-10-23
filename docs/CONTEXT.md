@@ -99,6 +99,9 @@ Los siguientes contratos se aplicaran al implementar ADR-0005, ADR-0006 y ADR-00
 
 ## Invariantes actuales
 
+- `/health` supervisa web y runtime Telegram; el supervisor del contenedor provoca recuperacion
+  con `unless-stopped` ante fallos internos persistentes ([HEALTH.md](HEALTH.md)).
+
 - Los archivos servidos se borran tras la entrega (`stream_and_delete`); los pendientes de
   eleccion (web y bot) se barren a los 30 min por `cleanup_pass()`.
 - Escritura atomica de JSON (tmp + replace) bajo locks de threading.

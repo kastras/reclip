@@ -13,11 +13,14 @@ import re
 import secrets
 import subprocess
 import threading
+from functools import wraps
+from runtime_health import TelegramHealth
 from flask import Flask, request, jsonify, render_template, redirect, session
 
 try:
     from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
-    from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
+    from telegram.error import NetworkError
+    from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, ExtBot, MessageHandler, filters
     TELEGRAM_LIB_AVAILABLE = True
 except ImportError:
     TELEGRAM_LIB_AVAILABLE = False
@@ -56,6 +59,7 @@ download_tokens = {}
 telegram_thread = None
 telegram_started = False
 telegram_lock = threading.Lock()
+telegram_health = TelegramHealth()
 
 
 def parse_ytdlp_json(stdout):
@@ -192,7 +196,8 @@ def sorted_web_codes() -> list[tuple[str, dict]]:
 def require_web_access():
     path = request.path or "/"
     if (
-        path.startswith("/static/")
+        path == "/health"
+        or path.startswith("/static/")
         or path.startswith("/access")
         or path.startswith("/admin")
         or path.startswith("/dl/")
@@ -1286,6 +1291,46 @@ async def telegram_on_callback(update: Update, context: ContextTypes.DEFAULT_TYP
         await context.bot.send_message(chat_id=chat_id, text=f"Error al descargar o enviar: {e}")
 
 
+@app.route("/health", methods=["GET"])
+def health():
+    state, healthy = telegram_health.status(
+        bool(os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()), telegram_thread,
+        float(os.environ.get("TELEGRAM_HANDLER_TIMEOUT", "900")),
+    )
+    response = jsonify({"status": "ok" if healthy else "unhealthy", "web": "ok", "telegram": state})
+    response.headers["Cache-Control"] = "no-store"
+    return response, 200 if healthy else 503
+
+
+def monitored_telegram_handler(handler):
+    @wraps(handler)
+    async def monitored(update, context):
+        telegram_health.handling(True)
+        try:
+            return await handler(update, context)
+        finally:
+            telegram_health.handling(False)
+    return monitored
+
+
+if TELEGRAM_LIB_AVAILABLE:
+    class MonitoredTelegramBot(ExtBot):
+        async def get_updates(self, *args, **kwargs):
+            try:
+                updates = await super().get_updates(*args, **kwargs)
+            except Exception as error:
+                telegram_health.polled("connection_error" if isinstance(error, NetworkError) else "polling_error")
+                raise
+            telegram_health.polled()
+            return updates
+
+
+async def telegram_heartbeat(application):
+    while True:
+        telegram_health.tick(application.running and application.updater.running)
+        await asyncio.sleep(5)
+
+
 def start_telegram_bot():
     global telegram_thread, telegram_started
 
@@ -1306,25 +1351,34 @@ def start_telegram_bot():
     def run_bot():
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
-        application = Application.builder().token(token).build()
-        application.add_handler(CommandHandler("start", telegram_start))
-        application.add_handler(CommandHandler("help", telegram_help))
-        application.add_handler(CommandHandler("cookies", telegram_cookies))
-        application.add_handler(CommandHandler("cancel", telegram_cancel))
-        application.add_handler(CallbackQueryHandler(telegram_on_callback))
-        application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, telegram_on_message))
+        application = None
+        heartbeat = None
         try:
+            application = Application.builder().bot(MonitoredTelegramBot(token=token)).build()
+            application.add_handler(CommandHandler("start", monitored_telegram_handler(telegram_start)))
+            application.add_handler(CommandHandler("help", monitored_telegram_handler(telegram_help)))
+            application.add_handler(CommandHandler("cookies", monitored_telegram_handler(telegram_cookies)))
+            application.add_handler(CommandHandler("cancel", monitored_telegram_handler(telegram_cancel)))
+            application.add_handler(CallbackQueryHandler(monitored_telegram_handler(telegram_on_callback)))
+            application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, monitored_telegram_handler(telegram_on_message)))
             loop.run_until_complete(application.initialize())
             loop.run_until_complete(application.start())
             loop.run_until_complete(application.updater.start_polling(drop_pending_updates=True))
+            heartbeat = loop.create_task(telegram_heartbeat(application))
             loop.run_forever()
         except Exception:
             app.logger.exception("Telegram bot crashed")
         finally:
+            telegram_health.tick(False)
+            if heartbeat is not None:
+                heartbeat.cancel()
             try:
-                loop.run_until_complete(application.updater.stop())
-                loop.run_until_complete(application.stop())
-                loop.run_until_complete(application.shutdown())
+                if application is not None:
+                    if application.updater.running:
+                        loop.run_until_complete(application.updater.stop())
+                    if application.running:
+                        loop.run_until_complete(application.stop())
+                    loop.run_until_complete(application.shutdown())
             except Exception:
                 pass
             loop.close()

@@ -3,7 +3,11 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import urllib.request
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools import security
 
 
 TRACKER_URL = "https://security-tracker.debian.org/tracker/data/json"
@@ -49,8 +53,36 @@ def assess_advisories(spec, advisories, decoders):
         else:
             status = "blocking"
         assessed.append({"cve": cve, "status": status, "debian_fixed_version": fixed,
-                         "excluded_decoder": decoder,
+                          "provider_status": release.get("status"),
+                          "excluded_decoder": decoder,
                          "url": f"https://security-tracker.debian.org/tracker/{cve}"})
+    return assessed
+
+
+def validate_exceptions(inventory, policy, now=None):
+    if not policy:
+        return {}
+    security.validate_exception_period(policy, now)
+    if policy.get("version") != inventory.get("version") or policy.get("source_sha256") != inventory.get("sha256"):
+        raise ValueError("Las excepciones nativas no corresponden a esta version/fuente de FFmpeg")
+    entries = {}
+    for entry in policy["exceptions"]:
+        if entry["cve"] in entries or not entry.get("reason"):
+            raise ValueError("Excepcion nativa duplicada o sin justificacion")
+        entries[entry["cve"]] = entry
+    return entries
+
+
+def apply_exceptions(inventory, advisories, policy, now=None):
+    entries = validate_exceptions(inventory, policy, now)
+    assessed = []
+    for advisory in advisories:
+        entry = entries.get(advisory["cve"])
+        record = dict(advisory)
+        if entry and advisory["status"] == "blocking" and not advisory["debian_fixed_version"] and advisory.get("provider_status") == "open":
+            record.update(status="risk_accepted", reason=entry["reason"],
+                          approved_at=policy["approved_at"], expires_at=policy["expires_at"])
+        assessed.append(record)
     return assessed
 
 
@@ -60,6 +92,8 @@ def main():
         content = response.read()
     tracker = json.loads(content)
     advisories = assess_advisories(inventory, tracker["ffmpeg"], decoders)
+    policy = json.loads(Path(__file__).with_name("security-exceptions.json").read_text()).get("native_ffmpeg")
+    advisories = apply_exceptions(inventory, advisories, policy)
     print(json.dumps({"inventory": inventory, "decoders": sorted(decoders),
                       "provider": TRACKER_URL, "tracker_sha256": hashlib.sha256(content).hexdigest(),
                       "advisories": advisories}, indent=2))

@@ -32,7 +32,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r requirements.txt
 
-COPY app.py docker-entrypoint.sh ./
+COPY app.py runtime_health.py docker-entrypoint.sh ./
 COPY templates/ templates/
 COPY static/ static/
 COPY tests/ tests/
@@ -46,6 +46,8 @@ USER reclip
 ENV PATH=/home/reclip/.local/bin:$PATH
 
 EXPOSE 8899
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=90s --retries=3 CMD ["python", "/app/tools/runtime.py", "check"]
 
 ENTRYPOINT ["sh", "/app/docker-entrypoint.sh"]
 CMD ["gunicorn", "-b", "0.0.0.0:8899", "-w", "1", "--threads", "4", "--timeout", "600", "--access-logfile", "-", "app:app"]

@@ -39,6 +39,16 @@ explicitamente; las demas decisiones de este ADR permanecen vigentes.
 
 ## Consecuencias
 
+### Implementacion de salud y recuperacion (2026-10-11)
+
+Se mantiene por ahora el runtime conjunto y un solo worker. `/health` y los healthchecks de Docker
+y Compose supervisan el hilo, el latido del bucle, el progreso de getUpdates y la duracion del handler.
+Un supervisor PID 1 termina el contenedor ante tres fallos internos consecutivos; `unless-stopped`
+lo reinicia, sin acceso al socket Docker. Los fallos temporales de red se muestran como degradacion
+sin reiniciar mientras el polling siga reintentando. Los limites, estados y consecuencias se describen
+en [HEALTH.md](../HEALTH.md). La separacion de modos y el cambio de descarte de pendientes siguen
+siendo trabajo futuro y no forman parte de esta implementacion.
+
 - Positivo: se evita que dos procesos compitan por el bot y el estado queda preparado para separar
   responsabilidades sin cambiar los flujos de usuario.
 - Negativo: no se puede escalar horizontalmente hasta mover el estado compartido fuera de memoria.

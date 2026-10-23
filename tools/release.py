@@ -11,11 +11,11 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import security
+from tools import native, security
 
 MAX_REPORT_AGE = 48 * 3600
 REPORT_FILES = ("pip-audit.json", "trivy.json", "native.json", "security.json", "tests.log")
-POLICY = "pip-audit-clean+trivy-scoped-exceptions+native-reviewed+runtime-guards+tests-pass"
+POLICY = "pip-audit-clean+trivy-scoped-exceptions+native-scoped-exceptions+runtime-guards+tests-pass"
 
 
 def run(args, **kwargs):
@@ -148,6 +148,7 @@ def check_release(args):
     print(f"pip-audit: {len(vulnerabilities)} vulnerabilidades, {len(skipped)} paquetes omitidos")
     print(f"Trivy: {len(findings)} avisos bloqueantes; {len(assessed['accepted'])} asociaciones con excepcion temporal")
     print(f"FFmpeg nativo: {len(native_findings)} avisos pendientes")
+    print(f"FFmpeg nativo: {sum(v['status'] == 'risk_accepted' for v in native_report['advisories'])} riesgos aceptados temporalmente")
     if findings:
         print(f"CVE distintos: {len({finding['VulnerabilityID'] for finding in findings})}; detalles en trivy.json")
     if audit.returncode or vulnerabilities or skipped or findings or native_findings or tests.returncode or smoke.returncode:
@@ -189,6 +190,7 @@ def load_approval(reports, now=None):
         raise ValueError("Las excepciones han cambiado desde el analisis")
     spec = json.loads((ROOT / "tools/security-exceptions.json").read_text())
     security.validate_exception_period(spec, now)
+    native.validate_exceptions(json.loads((ROOT / "tools/ffmpeg.json").read_text()), spec.get("native_ffmpeg"), now)
     candidate = approval["image_id"]
     guards = json.loads((reports / "security.json").read_text())
     if guards["image_id"] != candidate or guards["spec_sha256"] != approval["exceptions_sha256"]:
