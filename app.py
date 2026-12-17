@@ -14,6 +14,7 @@ import secrets
 import subprocess
 import threading
 from functools import wraps
+from urllib.parse import urlparse
 from runtime_health import TelegramHealth
 from flask import Flask, request, jsonify, render_template, redirect, session
 
@@ -478,6 +479,23 @@ def info_is_image(info):
     return not _entry_has_media(info)
 
 
+def instagram_image_audio_format(url, info):
+    host = (urlparse(url).hostname or "").lower()
+    if host != "instagram.com" and not host.endswith(".instagram.com"):
+        return None
+    if not isinstance(info, dict):
+        return None
+    entries = [entry for entry in (info.get("entries") or []) if isinstance(entry, dict)]
+    items = [info] + entries
+    formats = items + [fmt for item in items for fmt in (item.get("formats") or []) if isinstance(fmt, dict)]
+    has_image = any(str(fmt.get("ext") or "").lower() in {"jpg", "jpeg", "png", "webp"} for fmt in formats)
+    has_video = any(fmt.get("vcodec") not in (None, "none") for fmt in formats)
+    audio = next((fmt for fmt in formats if fmt.get("format_id") and fmt.get("acodec") not in (None, "none") and fmt.get("vcodec") in (None, "none")), None)
+    if has_image and not has_video and len(entries) <= 1 and audio:
+        return str(audio["format_id"])
+    return None
+
+
 def error_is_no_media(message):
     m = (message or "").lower()
     return (
@@ -498,6 +516,27 @@ def gallery_dl_cookies_args() -> list[str]:
     return args
 
 
+def instagram_gallery_has_audio(url, timeout=60):
+    host = (urlparse(url).hostname or "").lower()
+    if host != "instagram.com" and not host.endswith(".instagram.com"):
+        return False
+    cmd = ["gallery-dl", "--dump-json", "-o", "extractor.instagram.audio=merged"]
+    cmd += gallery_dl_cookies_args()
+    cmd.append(url)
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        if result.returncode:
+            return False
+        records = json.loads(result.stdout)
+        media = [record[2] for record in records if isinstance(record, list) and len(record) >= 3 and record[0] == 3 and isinstance(record[2], dict)]
+        images = [item for item in media if item.get("display_url") and not item.get("audio_url") and not item.get("video_url")]
+        audio = [item for item in media if item.get("audio_url")]
+        videos = [item for item in media if item.get("video_url") and not item.get("audio_url")]
+        return len(images) == 1 and len(audio) == 1 and not videos
+    except (ValueError, TypeError, subprocess.SubprocessError, OSError):
+        return False
+
+
 IMAGE_ZIP_MIN_FILES = 10
 PENDING_TTL_SECONDS = 1800
 
@@ -506,11 +545,13 @@ def image_workdir(prefix):
     return os.path.join(DOWNLOAD_DIR, prefix)
 
 
-def gallery_dl_fetch(prefix, url, timeout=300):
+def gallery_dl_fetch(prefix, url, timeout=300, include_audio=False):
     workdir = image_workdir(prefix)
     os.makedirs(workdir, exist_ok=True)
     try:
         cmd = ["gallery-dl", "--destination", workdir, "--no-part"]
+        if include_audio:
+            cmd += ["-o", "extractor.instagram.audio=merged"]
         cmd += gallery_dl_cookies_args()
         cmd.append(url)
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
@@ -882,19 +923,27 @@ def get_playlist_info():
 
 
 
-def build_telegram_menu(formats, is_image=False):
+def telegram_callback(data, token=None):
+    return f"{data}|{token}" if token else data
+
+
+def build_telegram_menu(formats, is_image=False, token=None, qualities=False, image_audio=False):
     if is_image:
-        buttons = [[InlineKeyboardButton("Imagen", callback_data="dl|image")]]
+        buttons = [[InlineKeyboardButton("🖼️ Descargar imagen", callback_data=telegram_callback("dl|image", token))]]
+        if image_audio:
+            buttons.append([InlineKeyboardButton("🎬 Vídeo con música", callback_data=telegram_callback("dl|image_audio", token))])
+    elif qualities:
+        buttons = [[InlineKeyboardButton(f["label"], callback_data=telegram_callback(f"dl|f|{f['id']}", token))] for f in formats[:8]]
+        buttons.append([InlineKeyboardButton("⬅️ Volver", callback_data=telegram_callback("menu|back", token))])
     else:
         buttons = [[
-            InlineKeyboardButton("Video (mejor)", callback_data="dl|best"),
-            InlineKeyboardButton("Audio MP3", callback_data="dl|audio"),
+            InlineKeyboardButton("🎬 Vídeo", callback_data=telegram_callback("dl|best", token)),
+            InlineKeyboardButton("🎵 Audio MP3", callback_data=telegram_callback("dl|audio", token)),
         ]]
-        shown_formats = formats[:8]
-        for f in shown_formats:
-            buttons.append([InlineKeyboardButton(f["label"], callback_data=f"dl|f|{f['id']}")])
+        if formats:
+            buttons.append([InlineKeyboardButton("⚙️ Elegir calidad", callback_data=telegram_callback("menu|qualities", token))])
 
-    buttons.append([InlineKeyboardButton("Cancelar", callback_data="dl|cancel")])
+    buttons.append([InlineKeyboardButton("✖️ Cancelar", callback_data=telegram_callback("dl|cancel", token))])
     return InlineKeyboardMarkup(buttons)
 
 
@@ -913,7 +962,7 @@ async def telegram_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if acl_is_approved(chat_id):
         await update.message.reply_text(
-            "Ya estas autorizado. Enviame un enlace de video para descargarlo."
+            "👋 ¡Hola! Envíame un enlace de vídeo o imagen y elige cómo descargarlo.\n\nUsa /help para ver las opciones."
         )
         return
 
@@ -937,11 +986,11 @@ async def telegram_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def telegram_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
-        "Comandos disponibles:\n"
-        "/start — Obtener codigo de acceso\n"
-        "/cookies — Configurar cookies para sitios que requieren autenticacion\n"
-        "/help — Esta ayuda\n\n"
-        "O envia un enlace para descargar."
+        "👋 Envíame un enlace y elige vídeo, audio o imagen.\n\n"
+        "/start — Acceder al bot\n"
+        "/cookies — Configurar cookies de sitios que requieren autenticación\n"
+        "/cancel — Cancelar la configuración de cookies\n"
+        "/help — Mostrar esta ayuda"
     )
 
 
@@ -1029,7 +1078,10 @@ async def telegram_on_message(update: Update, context: ContextTypes.DEFAULT_TYPE
             await loading_msg.edit_text(f"No pude leer ese enlace: {e}")
             return
 
-    is_image = info is None or info_is_image(info)
+    image_audio = instagram_image_audio_format(url, info)
+    is_image = info is None or info_is_image(info) or bool(image_audio)
+    if is_image and await asyncio.to_thread(instagram_gallery_has_audio, url):
+        image_audio = "gallery"
     formats = [] if is_image else build_quality_options(info)
     chat_id = update.effective_chat.id
     discard_images_pending(chat_sessions.get(chat_id))
@@ -1038,17 +1090,23 @@ async def telegram_on_message(update: Update, context: ContextTypes.DEFAULT_TYPE
         "title": (info.get("title") or "").strip() if info else "",
         "formats": formats,
         "is_image": is_image,
+        "image_audio_format": image_audio,
+        "menu_token": secrets.token_hex(4),
     }
 
     if is_image:
         title = (info.get("title") or "Imagen") if info else "Imagen"
-        text = f"{title}\n\nElige formato:"
+        text = f"🖼️ {title}\n\nElige cómo descargarlo:"
+        host = (urlparse(url).hostname or "").lower()
+        if not image_audio and (host == "instagram.com" or host.endswith(".instagram.com")):
+            text += "\nSi la publicación tiene música, puede que Instagram no permita obtenerla."
     else:
         title = info.get("title", "Sin titulo")
         uploader = info.get("uploader") or "desconocido"
         duration = format_duration(info.get("duration"))
-        text = f"{title}\nCanal: {uploader}\nDuracion: {duration}\n\nElige formato:"
-    await loading_msg.edit_text(text, reply_markup=build_telegram_menu(formats, is_image))
+        text = f"🎬 {title}\nCanal: {uploader}\nDuración: {duration}\n\nElige cómo descargarlo:"
+    chat_sessions[chat_id]["menu_text"] = text
+    await loading_msg.edit_text(text, reply_markup=build_telegram_menu(formats, is_image, chat_sessions[chat_id]["menu_token"], image_audio=bool(image_audio)))
 
 
 async def telegram_send_file(chat_id, bot, path, filename):
@@ -1081,16 +1139,57 @@ def discard_images_pending(session):
         shutil.rmtree(pending["workdir"], ignore_errors=True)
 
 
-def build_images_pending_menu(pending):
+def build_images_pending_menu(pending, token=None):
     count = len(pending["files"])
     markup = InlineKeyboardMarkup([
         [
-            InlineKeyboardButton("Sueltas al chat", callback_data="img|loose"),
-            InlineKeyboardButton("ZIP", callback_data="img|zip"),
+            InlineKeyboardButton("🖼️ Imágenes sueltas", callback_data=telegram_callback("img|loose", token)),
+            InlineKeyboardButton("📦 Archivo ZIP", callback_data=telegram_callback("img|zip", token)),
         ],
-        [InlineKeyboardButton("Cancelar", callback_data="img|cancel")],
+        [InlineKeyboardButton("✖️ Cancelar", callback_data=telegram_callback("img|cancel", token))],
     ])
-    return f"Encontre {count} imagenes. Como las quieres?", markup
+    return f"Encontré {count} imágenes. ¿Cómo quieres recibirlas?", markup
+
+
+def download_image_audio_video(prefix, url, format_id, title, timeout=300):
+    workdir = image_workdir(prefix)
+    output = os.path.join(DOWNLOAD_DIR, f"{prefix}.mp4")
+    try:
+        if format_id == "gallery":
+            files = gallery_dl_fetch(prefix, url, timeout, include_audio=True)
+        else:
+            files = gallery_dl_fetch(prefix, url, timeout)
+        images = [path for path, _ in files if os.path.splitext(path)[1].lower() in {".jpg", ".jpeg", ".png", ".webp"}]
+        if len(images) != 1:
+            raise RuntimeError("No se encontró una única imagen para crear el vídeo.")
+        if format_id == "gallery":
+            audio_files = [path for path, _ in files if os.path.splitext(path)[1].lower() in {".mp3", ".m4a", ".aac", ".opus", ".ogg", ".wav"}]
+        else:
+            audio_template = os.path.join(workdir, "reclip_audio.%(ext)s")
+            cmd = ["yt-dlp", "--no-playlist", "--socket-timeout", "30", "-f", format_id, "-o", audio_template]
+            cmd += yt_dlp_cookies_args()
+            cmd.append(url)
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            audio_files = glob.glob(os.path.join(workdir, "reclip_audio.*")) if not result.returncode else []
+            audio_files = [path for path in audio_files if not path.endswith((".part", ".ytdl")) and os.path.isfile(path)]
+        if len(audio_files) != 1:
+            raise RuntimeError("No se pudo obtener la música de esta publicación.")
+        cmd = [
+            "ffmpeg", "-y", "-loop", "1", "-i", images[0], "-i", audio_files[0],
+            "-map", "0:v:0", "-map", "1:a:0", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+            "-c:v", "mpeg4", "-q:v", "3", "-pix_fmt", "yuv420p", "-c:a", "aac",
+            "-shortest", "-movflags", "+faststart", output,
+        ]
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        if result.returncode or not os.path.isfile(output) or not os.path.getsize(output):
+            raise RuntimeError("No se pudo crear el vídeo con música.")
+        return output, sanitize_filename(title, os.path.basename(output))
+    except BaseException:
+        if os.path.exists(output):
+            os.remove(output)
+        raise
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
 
 
 async def telegram_send_download(chat_id, bot, url, title, format_choice, format_id=None):
@@ -1101,15 +1200,12 @@ async def telegram_send_download(chat_id, bot, url, title, format_choice, format
 
     path = None
     try:
-        path, filename = await asyncio.to_thread(
-            download_sync,
-            prefix,
-            url,
-            format_choice,
-            format_id,
-            title,
-            300,
-        )
+        if format_choice == "image_audio":
+            path, filename = await asyncio.to_thread(download_image_audio_video, prefix, url, format_id, title, 300)
+        else:
+            path, filename = await asyncio.to_thread(
+                download_sync, prefix, url, format_choice, format_id, title, 300,
+            )
         await telegram_send_file(chat_id, bot, path, filename)
     finally:
         if path and os.path.exists(path) and not any(
@@ -1225,6 +1321,20 @@ async def telegram_on_callback(update: Update, context: ContextTypes.DEFAULT_TYP
         await query.edit_message_text("No tengo una URL activa. Enviame un enlace primero.")
         return
 
+    token = session.get("menu_token")
+    if token:
+        if not data.endswith(f"|{token}"):
+            await query.edit_message_text("Este menú ya no está activo. Usa el menú del enlace más reciente.")
+            return
+        data = data[:-(len(token) + 1)]
+
+    if data in ("menu|qualities", "menu|back"):
+        await query.edit_message_text(
+            session.get("menu_text", "Elige cómo descargarlo:"),
+            reply_markup=build_telegram_menu(session.get("formats", []), token=token, qualities=data == "menu|qualities"),
+        )
+        return
+
     if data == "dl|cancel":
         discard_images_pending(session)
         chat_sessions.pop(chat_id, None)
@@ -1253,6 +1363,9 @@ async def telegram_on_callback(update: Update, context: ContextTypes.DEFAULT_TYP
         format_choice = "video"
     elif data == "dl|image":
         format_choice = "image"
+    elif data == "dl|image_audio" and session.get("image_audio_format"):
+        format_choice = "image_audio"
+        format_id = session["image_audio_format"]
     elif data.startswith("dl|f|"):
         format_choice = "video"
         format_id = data.split("|", 2)[2]
@@ -1272,7 +1385,7 @@ async def telegram_on_callback(update: Update, context: ContextTypes.DEFAULT_TYP
         )
         pending = chat_sessions.get(chat_id, {}).get("images_pending")
         if pending:
-            text, markup = build_images_pending_menu(pending)
+            text, markup = build_images_pending_menu(pending, token)
             await query.edit_message_text(text, reply_markup=markup)
             return
         actor = query.from_user.username or query.from_user.first_name or str(chat_id)

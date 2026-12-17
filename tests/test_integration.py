@@ -761,11 +761,12 @@ class TelegramIntegrationTests(unittest.TestCase):
         ]
         menu = self.app_module.build_telegram_menu(formats)
         self.assertIsNotNone(menu)
-        self.assertEqual(len(menu.inline_keyboard), 4)
+        self.assertEqual(len(menu.inline_keyboard), 3)
+        self.assertEqual(menu.inline_keyboard[1][0].callback_data, "menu|qualities")
 
     def test_build_telegram_menu_limits_to_8(self):
         formats = [{"id": str(i), "label": f"{i}p", "height": i} for i in range(200, 0, -10)]
-        menu = self.app_module.build_telegram_menu(formats)
+        menu = self.app_module.build_telegram_menu(formats, qualities=True)
         format_buttons = [row for row in menu.inline_keyboard if row[0].callback_data.startswith("dl|f|")]
         self.assertLessEqual(len(format_buttons), 8)
 
@@ -777,8 +778,117 @@ class TelegramIntegrationTests(unittest.TestCase):
         menu = self.app_module.build_telegram_menu([], is_image=True)
         self.assertEqual(len(menu.inline_keyboard), 2)
         self.assertEqual(menu.inline_keyboard[0][0].callback_data, "dl|image")
-        self.assertEqual(menu.inline_keyboard[0][0].text, "Imagen")
+        self.assertIn("imagen", menu.inline_keyboard[0][0].text)
         self.assertEqual(menu.inline_keyboard[1][0].callback_data, "dl|cancel")
+
+    def test_instagram_image_audio_detection(self):
+        info = {"formats": [
+            {"format_id": "photo", "ext": "jpg"},
+            {"format_id": "music", "ext": "m4a", "vcodec": "none", "acodec": "aac"},
+        ]}
+        detect = self.app_module.instagram_image_audio_format
+        self.assertEqual(detect("https://www.instagram.com/p/abc/", info), "music")
+        self.assertIsNone(detect("https://notinstagram.com/p/abc/", info))
+        self.assertIsNone(detect("https://instagram.com/p/abc/", {"formats": info["formats"][:1]}))
+        self.assertIsNone(detect("https://instagram.com/p/abc/", {"formats": info["formats"] + [{"vcodec": "h264"}]}))
+        self.assertIsNone(detect("https://instagram.com/p/abc/", {"entries": [info, info]}))
+
+    def test_image_audio_menu(self):
+        menu = self.app_module.build_telegram_menu([], is_image=True, token="abcd", image_audio=True)
+        self.assertEqual(menu.inline_keyboard[1][0].callback_data, "dl|image_audio|abcd")
+
+    def test_gallery_detects_single_image_and_audio(self):
+        records = [
+            [2, {"type": "post"}],
+            [3, "https://cdn.example/image.jpg", {"display_url": "https://cdn.example/image.jpg"}],
+            [3, "https://cdn.example/audio.m4a", {"audio_url": "https://cdn.example/audio.m4a"}],
+        ]
+        result = subprocess.CompletedProcess([], 0, stdout=json.dumps(records), stderr="")
+        with patch.object(self.app_module.subprocess, "run", return_value=result) as run:
+            self.assertTrue(self.app_module.instagram_gallery_has_audio("https://instagram.com/p/a"))
+        self.assertIn("extractor.instagram.audio=merged", run.call_args.args[0])
+        records.append(records[1])
+        result.stdout = json.dumps(records)
+        with patch.object(self.app_module.subprocess, "run", return_value=result):
+            self.assertFalse(self.app_module.instagram_gallery_has_audio("https://instagram.com/p/a"))
+
+    def test_gallery_image_audio_video(self):
+        with tempfile.TemporaryDirectory() as temp_dir, patch.object(self.app_module, "DOWNLOAD_DIR", temp_dir):
+            def fetch(prefix, url, timeout, include_audio=False):
+                self.assertTrue(include_audio)
+                workdir = Path(temp_dir) / prefix
+                workdir.mkdir()
+                image, audio = workdir / "photo.jpg", workdir / "music.m4a"
+                image.write_bytes(b"image")
+                audio.write_bytes(b"audio")
+                return [(str(image), image.name), (str(audio), audio.name)]
+
+            def run(cmd, **kwargs):
+                self.assertEqual(cmd[0], "ffmpeg")
+                Path(cmd[-1]).write_bytes(b"video")
+                return subprocess.CompletedProcess(cmd, 0)
+
+            with patch.object(self.app_module, "gallery_dl_fetch", side_effect=fetch), patch.object(self.app_module.subprocess, "run", side_effect=run):
+                path, _ = self.app_module.download_image_audio_video("job", "https://instagram.com/p/a", "gallery", "Foto")
+            self.assertTrue(Path(path).exists())
+            self.assertFalse((Path(temp_dir) / "job").exists())
+
+    def test_stale_menu_does_not_download(self):
+        self.app_module.chat_sessions[5004] = {"url": "https://example.com/new", "menu_token": "new"}
+        update = self._mock_callback_update("dl|best|old", chat_id=5004)
+        with patch.object(self.app_module, "telegram_send_download", new_callable=AsyncMock) as send:
+            self._run_async(self.app_module.telegram_on_callback(update, self._mock_context()))
+        send.assert_not_awaited()
+        self.assertIn("ya no está activo", update.callback_query.edit_message_text.await_args.args[0])
+
+    def test_quality_navigation(self):
+        self.app_module.chat_sessions[5005] = {
+            "url": "https://example.com/video", "menu_token": "abc",
+            "formats": [{"id": "137", "label": "1080p"}], "menu_text": "Elige",
+        }
+        update = self._mock_callback_update("menu|qualities|abc", chat_id=5005)
+        self._run_async(self.app_module.telegram_on_callback(update, self._mock_context()))
+        markup = update.callback_query.edit_message_text.await_args.kwargs["reply_markup"]
+        self.assertEqual(markup.inline_keyboard[0][0].callback_data, "dl|f|137|abc")
+        self.assertEqual(markup.inline_keyboard[1][0].callback_data, "menu|back|abc")
+
+    def test_image_audio_video_build_and_cleanup(self):
+        with tempfile.TemporaryDirectory() as temp_dir, patch.object(self.app_module, "DOWNLOAD_DIR", temp_dir):
+            def fetch(prefix, url, timeout):
+                workdir = Path(temp_dir) / prefix
+                workdir.mkdir()
+                image = workdir / "photo.jpg"
+                image.write_bytes(b"image")
+                return [(str(image), image.name)]
+
+            def run(cmd, **kwargs):
+                if cmd[0] == "yt-dlp":
+                    (Path(temp_dir) / "job" / "reclip_audio.m4a").write_bytes(b"audio")
+                else:
+                    Path(cmd[-1]).write_bytes(b"video")
+                    self.assertIn("1:a:0", cmd)
+                return subprocess.CompletedProcess(cmd, 0)
+
+            with patch.object(self.app_module, "gallery_dl_fetch", side_effect=fetch), patch.object(self.app_module.subprocess, "run", side_effect=run):
+                path, name = self.app_module.download_image_audio_video("job", "https://instagram.com/p/a", "music", "Título")
+            self.assertEqual(name, "Título.mp4")
+            self.assertTrue(Path(path).exists())
+            self.assertFalse((Path(temp_dir) / "job").exists())
+
+    def test_image_audio_video_cleans_up_on_missing_music(self):
+        with tempfile.TemporaryDirectory() as temp_dir, patch.object(self.app_module, "DOWNLOAD_DIR", temp_dir):
+            def fetch(prefix, url, timeout):
+                workdir = Path(temp_dir) / prefix
+                workdir.mkdir()
+                image = workdir / "photo.jpg"
+                image.write_bytes(b"image")
+                return [(str(image), image.name)]
+
+            with patch.object(self.app_module, "gallery_dl_fetch", side_effect=fetch), patch.object(self.app_module.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)):
+                with self.assertRaisesRegex(RuntimeError, "música"):
+                    self.app_module.download_image_audio_video("job", "https://instagram.com/p/a", "music", "Título")
+            self.assertFalse((Path(temp_dir) / "job").exists())
+            self.assertFalse((Path(temp_dir) / "job.mp4").exists())
 
     # -- Telegram start handler --
 
@@ -897,7 +1007,7 @@ class TelegramIntegrationTests(unittest.TestCase):
             ],
         }
 
-        with patch.object(self.app_module, "fetch_video_info", return_value=info):
+        with patch.object(self.app_module, "fetch_video_info", return_value=info), patch.object(self.app_module, "instagram_gallery_has_audio", return_value=False):
             update = self._mock_update(message_text="https://youtube.com/watch?v=test", chat_id=4001)
             context = self._mock_context()
 
@@ -920,7 +1030,7 @@ class TelegramIntegrationTests(unittest.TestCase):
             ],
         }
 
-        with patch.object(self.app_module, "fetch_video_info", return_value=info):
+        with patch.object(self.app_module, "fetch_video_info", return_value=info), patch.object(self.app_module, "instagram_gallery_has_audio", return_value=False):
             update = self._mock_update(message_text="https://instagram.com/p/carousel/", chat_id=4101)
             context = self._mock_context()
 
@@ -930,7 +1040,7 @@ class TelegramIntegrationTests(unittest.TestCase):
         self.assertTrue(session["is_image"])
         loading = update.message.reply_text.return_value
         _, kwargs = loading.edit_text.call_args
-        self.assertEqual(kwargs["reply_markup"].inline_keyboard[0][0].callback_data, "dl|image")
+        self.assertTrue(kwargs["reply_markup"].inline_keyboard[0][0].callback_data.startswith("dl|image|"))
 
     def test_telegram_on_message_no_video_error_treated_as_image(self):
         self.app_module.acl_approve(chat_id=4102, username="imgtest2", first_name="Img2")
@@ -940,7 +1050,7 @@ class TelegramIntegrationTests(unittest.TestCase):
             self.app_module,
             "fetch_video_info",
             side_effect=ValueError("ERROR: [Instagram] abc: There is no video in this post"),
-        ):
+        ), patch.object(self.app_module, "instagram_gallery_has_audio", return_value=False):
             update = self._mock_update(message_text="https://instagram.com/p/photo/", chat_id=4102)
             context = self._mock_context()
 
@@ -949,6 +1059,21 @@ class TelegramIntegrationTests(unittest.TestCase):
         session = self.app_module.chat_sessions[4102]
         self.assertTrue(session["is_image"])
         update.message.reply_text.return_value.edit_text.assert_awaited_once()
+
+    def test_instagram_photo_with_music_offers_video(self):
+        self.app_module.acl_approve(chat_id=4104, username="music", first_name="Music")
+        update = self._mock_update(message_text="https://instagram.com/p/photo/", chat_id=4104)
+        with patch.object(self.app_module, "fetch_video_info", side_effect=ValueError("There is no video in this post")), patch.object(self.app_module, "instagram_gallery_has_audio", return_value=True):
+            self._run_async(self.app_module.telegram_on_message(update, self._mock_context()))
+        session = self.app_module.chat_sessions[4104]
+        self.assertEqual(session["image_audio_format"], "gallery")
+        markup = update.message.reply_text.return_value.edit_text.await_args.kwargs["reply_markup"]
+        callback = markup.inline_keyboard[1][0].callback_data
+        callback_update = self._mock_callback_update(callback, chat_id=4104)
+        with patch.object(self.app_module, "telegram_send_download", new_callable=AsyncMock) as send:
+            self._run_async(self.app_module.telegram_on_callback(callback_update, self._mock_context()))
+        self.assertEqual(send.await_args.kwargs["format_choice"], "image_audio")
+        self.assertEqual(send.await_args.kwargs["format_id"], "gallery")
 
     def test_telegram_on_message_other_errors_reported(self):
         self.app_module.acl_approve(chat_id=4103, username="vidfail", first_name="Fail")
