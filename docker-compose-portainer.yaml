@@ -1,7 +1,10 @@
 services:
   reclip:
-    image: ${RECLIP_IMAGE:?Selecciona una imagen analizada con tools/release.py deploy}
-    pull_policy: never
+    image: reclip:portainer
+    build:
+      context: .
+      dockerfile: Dockerfile
+    pull_policy: build
     container_name: reclip
     user: "1000:1000"
     cap_drop:

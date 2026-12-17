@@ -193,7 +193,14 @@ imagen, despliega con `--no-build --pull never` y guarda `RECLIP_IMAGE` en `.env
 la configuracion del servicio, sus volumenes y una sola instancia. `reports/deployment.json`
 registra el resultado y la imagen anterior; verificar web y un enlace real tras desplegar.
 
-Para el servidor Portainer actual, ejecutar desde un checkout o copia revisada en el host:
+El archivo `docker-compose-portainer.yaml` construye la imagen desde el contexto del stack
+en cada despliegue (`pull_policy: build`). Por tanto, este archivo no selecciona la imagen
+verificada mediante `RECLIP_IMAGE` y no es compatible directamente con el comando de despliegue
+controlado siguiente. Construir desde Portainer no equivale a analizar ni aprobar la imagen.
+Para mantener el despliegue controlado es necesario usar un Compose que seleccione la imagen
+aprobada, como el archivo del stack de produccion descrito a continuacion.
+
+Para el servidor Portainer con un Compose que seleccione `RECLIP_IMAGE`, ejecutar desde un checkout o copia revisada en el host:
 
 ```bash
 python3 tools/release.py deploy \
@@ -207,8 +214,8 @@ python3 tools/release.py deploy \
 Antes de la primera migracion, copiar la configuracion Compose actualizada a ese stack.
 El comando ejecuta Compose desde una herramienta fijada por digest con acceso al volumen de
 Portainer; una vez desplegado, guarda la seleccion en `stack.env` para futuras recreaciones.
-En Portainer, no reconstruir ni repullar automaticamente: el stack usa exclusivamente la imagen
-seleccionada. La primera migracion se completo el 2026-10-06; el stack de produccion utiliza
+En el stack de produccion descrito, no reconstruir ni repullar automaticamente: usa exclusivamente
+la imagen seleccionada. La primera migracion se completo el 2026-10-06; el stack de produccion utiliza
 la imagen aprobada y el arranque nuevo sin instalaciones ni actualizaciones de paquetes.
 
 La copia preparada en el servidor se conserva en `/home/kastras/reclip-release-20261006`;
