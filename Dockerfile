@@ -1,6 +1,6 @@
 FROM denoland/deno:bin-2.8.1@sha256:324e7887040b297299ec097be8dc570f5eca2c808fe3ad9c52c61f9ab588938c AS deno
 
-FROM python:3.12-slim@sha256:a0f57064cbdcd6285fa45f51237ab0b35ea8ebaed06a1f5973e89e19dfb86704 AS ffmpeg
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS ffmpeg
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends build-essential pkg-config nasm libmp3lame-dev libssl-dev xz-utils && \
@@ -10,7 +10,7 @@ WORKDIR /build
 COPY tools/ffmpeg.json tools/build_ffmpeg.py ./
 RUN python build_ffmpeg.py
 
-FROM python:3.12-slim@sha256:a0f57064cbdcd6285fa45f51237ab0b35ea8ebaed06a1f5973e89e19dfb86704
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 COPY --from=deno /deno /usr/local/bin/deno
 COPY --from=ffmpeg /opt/ffmpeg/bin/ffmpeg /opt/ffmpeg/bin/ffprobe /usr/local/bin/
